@@ -19,6 +19,7 @@ import { PageHeader } from '@/components/ui/pageHeader';
 import { FilterChip } from '@/components/ui/filterChip';
 import { useHasHover } from '@/hooks/useHasHover';
 import { ScoreDetailSheet } from '@/components/scores/ScoreDetailSheet';
+import { getPerspectiveRackWins } from '@/components/scores/scoreDisplay';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Score, Training } from '@/lib/supabaseDatabase';
 import { cn } from '@/lib/utils';
@@ -46,6 +47,12 @@ interface OpponentSummary {
   wins: number;
   losses: number;
   draws: number;
+}
+
+interface RackStreak {
+  length: number;
+  opponentName: string;
+  game: string;
 }
 
 interface TrainingGameSummary {
@@ -97,6 +104,50 @@ function parsePerspective(matchScore: ScoreWithFriend, currentUserId?: string): 
     opponentName: matchScore.friend_name || matchScore.opponent_name || 'Unknown',
     playedAt: new Date(matchScore.date),
   };
+}
+
+/**
+ * Most racks won and lost in a row against one opponent in one game, with
+ * runs carried over from one match to the next. A match without a trusted
+ * rack order ends the run, unless one side won every rack.
+ */
+function findLongestRackStreaks(
+  chronologicalMatches: { score: ScoreWithFriend; perspective: MatchPerspective }[],
+  currentUserId?: string
+): Record<'win' | 'loss', RackStreak | null> {
+  const runningStreaks = new Map<string, { isWin: boolean; length: number }>();
+  const longestStreaks: Record<'win' | 'loss', RackStreak | null> = { win: null, loss: null };
+
+  for (const { score, perspective } of chronologicalMatches) {
+    const { opponentName, userScore, opponentScore } = perspective;
+    const streakKey = `${score.game}:${opponentName}`;
+    const rackWins =
+      getPerspectiveRackWins(score, score.user_id === currentUserId) ??
+      (opponentScore === 0
+        ? new Array<boolean>(userScore).fill(true)
+        : userScore === 0
+          ? new Array<boolean>(opponentScore).fill(false)
+          : null);
+
+    if (!rackWins) {
+      runningStreaks.delete(streakKey);
+      continue;
+    }
+
+    for (const isWin of rackWins) {
+      const runningStreak = runningStreaks.get(streakKey);
+      const length = runningStreak?.isWin === isWin ? runningStreak.length + 1 : 1;
+      runningStreaks.set(streakKey, { isWin, length });
+
+      const outcome = isWin ? 'win' : 'loss';
+      // A tie goes to the more recent run.
+      if (length >= (longestStreaks[outcome]?.length ?? 0)) {
+        longestStreaks[outcome] = { length, opponentName, game: score.game };
+      }
+    }
+  }
+
+  return longestStreaks;
 }
 
 function startOfWeekMonday(dateValue: Date): Date {
@@ -595,6 +646,11 @@ export function StatisticsPage({ view }: StatisticsPageProps) {
       bestWinStreak,
     };
   }, [sortedMatches]);
+
+  const longestRackStreaks = useMemo(
+    () => findLongestRackStreaks([...sortedMatches].reverse(), profile?.user_id),
+    [sortedMatches, profile?.user_id]
+  );
 
   const closeGames = useMemo(
     () => perspectiveScores.filter((match) => match.margin <= CLOSE_GAME_MARGIN),
@@ -1198,6 +1254,26 @@ export function StatisticsPage({ view }: StatisticsPageProps) {
                   <span className="text-sm text-muted-foreground">Best win streak</span>
                   <span className="font-semibold">{streakInfo.bestWinStreak}</span>
                 </div>
+                {(['win', 'loss'] as const).map((outcome) => {
+                  const rackStreak = longestRackStreaks[outcome];
+                  if (!rackStreak) return null;
+                  return (
+                    <div key={outcome} className="flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-2">
+                      <span className="shrink-0 text-sm text-muted-foreground">
+                        Most {isPoolGameType(rackStreak.game) ? 'racks' : 'games'} {outcome === 'win' ? 'won' : 'lost'} in a row
+                      </span>
+                      <span
+                        className={cn(
+                          'flex min-w-0 items-baseline gap-1 font-semibold',
+                          outcome === 'win' ? 'text-secondary' : 'text-destructive'
+                        )}
+                      >
+                        {rackStreak.length}
+                        <span className="truncate text-sm font-normal text-muted-foreground">vs {rackStreak.opponentName}</span>
+                      </span>
+                    </div>
+                  );
+                })}
                 <div className="flex items-center justify-between rounded-lg bg-muted px-3 py-2">
                   <span className="text-sm text-muted-foreground">Average score</span>
                   <span className="font-semibold tabular-nums">
