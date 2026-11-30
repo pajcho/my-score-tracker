@@ -109,46 +109,64 @@ function parsePerspective(matchScore: ScoreWithFriend, currentUserId?: string): 
 
 /**
  * Most racks won and lost in a row in one game, with runs carried over from
- * one match to the next. A run is kept per opponent, skipping matches against
- * anyone else, or with acrossOpponents one run spans every opponent, so a
- * rack lost to anyone ends it. A match without a trusted rack order ends the
- * run, unless one side won every rack.
+ * one match to the next. Within a day racks go in the order they were won,
+ * so matches played side by side interleave; racks without a recorded time
+ * count as won when their match was saved. A run is kept per opponent,
+ * skipping matches against anyone else, or with acrossOpponents one run
+ * spans every opponent, so a rack lost to anyone ends it. A match without a
+ * trusted rack order ends the run, unless one side won every rack.
  */
 function findLongestRackStreaks(
   chronologicalMatches: { score: ScoreWithFriend; perspective: MatchPerspective }[],
   currentUserId?: string,
   acrossOpponents = false
 ): Record<'win' | 'loss', RackStreak | null> {
+  const racks = chronologicalMatches
+    .flatMap(({ score, perspective }) => {
+      const { userScore, opponentScore } = perspective;
+      const trackedRackWins = getPerspectiveRackWins(score, score.user_id === currentUserId);
+      // null marks a match without a trusted rack order, which ends the run.
+      const rackWins: (boolean | null)[] =
+        trackedRackWins ??
+        (opponentScore === 0
+          ? new Array<boolean>(userScore).fill(true)
+          : userScore === 0
+            ? new Array<boolean>(opponentScore).fill(false)
+            : [null]);
+      const rackTimes =
+        trackedRackWins && score.rack_times?.length === trackedRackWins.length ? score.rack_times : undefined;
+      return rackWins.map((isWin, rackIndex) => ({
+        score,
+        perspective,
+        isWin,
+        wonAt: new Date(rackTimes?.[rackIndex] ?? score.created_at).getTime(),
+      }));
+    })
+    .sort(
+      (leftRack, rightRack) =>
+        leftRack.perspective.playedAt.getTime() - rightRack.perspective.playedAt.getTime() ||
+        leftRack.wonAt - rightRack.wonAt
+    );
+
   const runningStreaks = new Map<string, { isWin: boolean; length: number }>();
   const longestStreaks: Record<'win' | 'loss', RackStreak | null> = { win: null, loss: null };
 
-  for (const { score, perspective } of chronologicalMatches) {
-    const { userScore, opponentScore } = perspective;
+  for (const { score, perspective, isWin } of racks) {
     const opponentName = acrossOpponents ? null : perspective.opponentName;
     const streakKey = `${score.game}:${opponentName ?? ''}`;
-    const rackWins =
-      getPerspectiveRackWins(score, score.user_id === currentUserId) ??
-      (opponentScore === 0
-        ? new Array<boolean>(userScore).fill(true)
-        : userScore === 0
-          ? new Array<boolean>(opponentScore).fill(false)
-          : null);
-
-    if (!rackWins) {
+    if (isWin === null) {
       runningStreaks.delete(streakKey);
       continue;
     }
 
-    for (const isWin of rackWins) {
-      const runningStreak = runningStreaks.get(streakKey);
-      const length = runningStreak?.isWin === isWin ? runningStreak.length + 1 : 1;
-      runningStreaks.set(streakKey, { isWin, length });
+    const runningStreak = runningStreaks.get(streakKey);
+    const length = runningStreak?.isWin === isWin ? runningStreak.length + 1 : 1;
+    runningStreaks.set(streakKey, { isWin, length });
 
-      const outcome = isWin ? 'win' : 'loss';
-      // A tie goes to the more recent run.
-      if (length >= (longestStreaks[outcome]?.length ?? 0)) {
-        longestStreaks[outcome] = { length, opponentName, game: score.game };
-      }
+    const outcome = isWin ? 'win' : 'loss';
+    // A tie goes to the more recent run.
+    if (length >= (longestStreaks[outcome]?.length ?? 0)) {
+      longestStreaks[outcome] = { length, opponentName, game: score.game };
     }
   }
 

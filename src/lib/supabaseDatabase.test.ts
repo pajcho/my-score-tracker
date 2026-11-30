@@ -246,7 +246,8 @@ describe("supabaseDb", () => {
     scoresBuilder.single.mockResolvedValue({ data: { id: "score-1" }, error: null });
 
     await supabaseDb.updateLiveGameScore("live-1", 1, 2, undefined, ["player2", "player1", "player2"]);
-    await supabaseDb.createScore("Pool", "Nikola", "1-2", "2026-02-14", undefined, ["player2", "player1", "player2"]);
+    const rackTimes = ["2026-02-14T19:00:00+00:00", "2026-02-14T19:10:00+00:00", "2026-02-14T19:20:00+00:00"];
+    await supabaseDb.createScore("Pool", "Nikola", "1-2", "2026-02-14", undefined, ["player2", "player1", "player2"], rackTimes);
 
     expect(liveGamesBuilder.update).toHaveBeenCalledWith({
       score1: 1,
@@ -254,7 +255,7 @@ describe("supabaseDb", () => {
       rack_history: ["player2", "player1", "player2"],
     });
     expect(scoresBuilder.insert).toHaveBeenCalledWith(
-      expect.objectContaining({ score: "1-2", rack_history: ["player2", "player1", "player2"] })
+      expect.objectContaining({ score: "1-2", rack_history: ["player2", "player1", "player2"], rack_times: rackTimes })
     );
   });
 
@@ -325,7 +326,7 @@ describe("supabaseDb", () => {
 
     await supabaseDb.completeLiveGame("live-1");
 
-    expect(createScoreSpy).toHaveBeenCalledWith("Pool", "Opponent", "7-3", "2026-02-14", undefined, []);
+    expect(createScoreSpy).toHaveBeenCalledWith("Pool", "Opponent", "7-3", "2026-02-14", undefined, [], undefined);
     expect(poolSettingsBuilder.update).toHaveBeenCalledWith({ score_id: "score-1", live_game_id: null });
     expect(deleteLiveGameSpy).toHaveBeenCalledWith("live-1");
   });
@@ -352,7 +353,7 @@ describe("supabaseDb", () => {
     });
 
     await supabaseDb.completeLiveGame("live-opponent");
-    expect(createScoreSpy).toHaveBeenCalledWith("Ping Pong", null, "11-9", "2026-02-14", "friend-7", []);
+    expect(createScoreSpy).toHaveBeenCalledWith("Ping Pong", null, "11-9", "2026-02-14", "friend-7", [], undefined);
     expect(deleteLiveGameSpy).toHaveBeenCalledWith("live-opponent");
   });
 
@@ -609,6 +610,7 @@ describe("supabaseDb", () => {
         score1: 7,
         score2: 4,
         rack_history: ["player2", ...Array(7).fill("player1"), "player2", "player2", "player2"],
+        rack_times: Array.from({ length: 11 }, (_, rackIndex) => `2026-05-07T19:${10 + rackIndex}:00+00:00`),
         date: "2026-05-07",
       },
       error: null,
@@ -616,14 +618,16 @@ describe("supabaseDb", () => {
 
     await supabaseDb.completeLiveGame("live-flip");
 
-    // The rack history flips sides together with the score.
-    expect(createScoreSpy).toHaveBeenCalledWith("Pool", null, "4-7", "2026-05-07", "creator-9", [
-      "player1",
-      ...Array(7).fill("player2"),
-      "player1",
-      "player1",
-      "player1",
-    ]);
+    // The rack history flips sides together with the score; the rack times stay in play order.
+    expect(createScoreSpy).toHaveBeenCalledWith(
+      "Pool",
+      null,
+      "4-7",
+      "2026-05-07",
+      "creator-9",
+      ["player1", ...Array(7).fill("player2"), "player1", "player1", "player1"],
+      Array.from({ length: 11 }, (_, rackIndex) => `2026-05-07T19:${10 + rackIndex}:00+00:00`)
+    );
     expect(deleteLiveGameSpy).toHaveBeenCalledWith("live-flip");
   });
 
