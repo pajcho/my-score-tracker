@@ -51,7 +51,8 @@ interface OpponentSummary {
 
 interface RackStreak {
   length: number;
-  opponentName: string;
+  /** Null for a run counted against every opponent. */
+  opponentName: string | null;
   game: string;
 }
 
@@ -107,20 +108,24 @@ function parsePerspective(matchScore: ScoreWithFriend, currentUserId?: string): 
 }
 
 /**
- * Most racks won and lost in a row against one opponent in one game, with
- * runs carried over from one match to the next. A match without a trusted
- * rack order ends the run, unless one side won every rack.
+ * Most racks won and lost in a row in one game, with runs carried over from
+ * one match to the next. A run is kept per opponent, skipping matches against
+ * anyone else, or with acrossOpponents one run spans every opponent, so a
+ * rack lost to anyone ends it. A match without a trusted rack order ends the
+ * run, unless one side won every rack.
  */
 function findLongestRackStreaks(
   chronologicalMatches: { score: ScoreWithFriend; perspective: MatchPerspective }[],
-  currentUserId?: string
+  currentUserId?: string,
+  acrossOpponents = false
 ): Record<'win' | 'loss', RackStreak | null> {
   const runningStreaks = new Map<string, { isWin: boolean; length: number }>();
   const longestStreaks: Record<'win' | 'loss', RackStreak | null> = { win: null, loss: null };
 
   for (const { score, perspective } of chronologicalMatches) {
-    const { opponentName, userScore, opponentScore } = perspective;
-    const streakKey = `${score.game}:${opponentName}`;
+    const { userScore, opponentScore } = perspective;
+    const opponentName = acrossOpponents ? null : perspective.opponentName;
+    const streakKey = `${score.game}:${opponentName ?? ''}`;
     const rackWins =
       getPerspectiveRackWins(score, score.user_id === currentUserId) ??
       (opponentScore === 0
@@ -649,6 +654,11 @@ export function StatisticsPage({ view }: StatisticsPageProps) {
 
   const longestRackStreaks = useMemo(
     () => findLongestRackStreaks([...sortedMatches].reverse(), profile?.user_id),
+    [sortedMatches, profile?.user_id]
+  );
+
+  const longestRackStreaksAcrossOpponents = useMemo(
+    () => findLongestRackStreaks([...sortedMatches].reverse(), profile?.user_id, true),
     [sortedMatches, profile?.user_id]
   );
 
@@ -1254,11 +1264,15 @@ export function StatisticsPage({ view }: StatisticsPageProps) {
                   <span className="text-sm text-muted-foreground">Best win streak</span>
                   <span className="font-semibold">{streakInfo.bestWinStreak}</span>
                 </div>
-                {(['win', 'loss'] as const).map((outcome) => {
-                  const rackStreak = longestRackStreaks[outcome];
+                {([
+                  // A run against all opponents only means something while no opponent is picked.
+                  ['win', opponentFilter === 'all' ? longestRackStreaksAcrossOpponents.win : null],
+                  ['win', longestRackStreaks.win],
+                  ['loss', longestRackStreaks.loss],
+                ] as const).map(([outcome, rackStreak], rowIndex) => {
                   if (!rackStreak) return null;
                   return (
-                    <div key={outcome} className="flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-2">
+                    <div key={rowIndex} className="flex items-center justify-between gap-3 rounded-lg bg-muted px-3 py-2">
                       <span className="shrink-0 text-sm text-muted-foreground">
                         Most {isPoolGameType(rackStreak.game) ? 'racks' : 'games'} {outcome === 'win' ? 'won' : 'lost'} in a row
                       </span>
@@ -1269,7 +1283,7 @@ export function StatisticsPage({ view }: StatisticsPageProps) {
                         )}
                       >
                         {rackStreak.length}
-                        <span className="truncate text-sm font-normal text-muted-foreground">vs {rackStreak.opponentName}</span>
+                        <span className="truncate text-sm font-normal text-muted-foreground">vs {rackStreak.opponentName ?? 'all'}</span>
                       </span>
                     </div>
                   );
