@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -213,6 +213,49 @@ describe("StatisticsPage", () => {
       // Best game is the 7-0 win vs Luka (score-3).
       expect(screen.getByText("ScoreDetailSheet-score-3")).toBeInTheDocument();
     });
+  });
+
+  it("counts the most racks won and lost in a row per opponent across matches", async () => {
+    getScoresByUserIdMock.mockResolvedValue([
+      // Newest first, like the scores query.
+      // Would make Marko's run 5 if the 5-3 below had not ended it.
+      { id: "m7", user_id: "user-1", game: "Pool", opponent_name: "Marko", score: "0-1", rack_history: ["player2"], date: isoDate(1) },
+      // No rack order and both sides scored, so Marko's run ends here.
+      { id: "m6", user_id: "user-1", game: "Pool", opponent_name: "Marko", score: "5-3", date: isoDate(2) },
+      // No rack order, but a shutout: two more losses in a row (2 + 2 = 4).
+      { id: "m5", user_id: "user-1", game: "Pool", opponent_name: "Marko", score: "0-2", date: isoDate(3) },
+      // Saved by Mladen, so player1 is Mladen: you win 3 more (3 + 3 = 6), then lose one.
+      {
+        id: "m4",
+        user_id: "user-mladen",
+        game: "Pool",
+        opponent_name: null,
+        friend_name: "Mladen",
+        score: "1-3",
+        rack_history: ["player2", "player2", "player2", "player1"],
+        date: isoDate(4),
+      },
+      // Other opponents and other games in between keep Mladen's Pool run going.
+      { id: "m3", user_id: "user-1", game: "Ping Pong", opponent_name: "Mladen", score: "2-0", date: isoDate(5) },
+      { id: "m2", user_id: "user-1", game: "Pool", opponent_name: "Marko", score: "1-2", rack_history: ["player1", "player2", "player2"], date: isoDate(6) },
+      // Loses the first rack, then wins three in a row.
+      { id: "m1", user_id: "user-1", game: "Pool", opponent_name: "Mladen", score: "3-1", rack_history: ["player2", "player1", "player1", "player1"], date: isoDate(7) },
+    ]);
+    renderStatisticsPage("score");
+
+    const wonRow = (await screen.findByText("Most racks won in a row")).parentElement;
+    expect(within(wonRow).getByText("6")).toBeInTheDocument();
+    expect(within(wonRow).getByText("vs Mladen")).toBeInTheDocument();
+    const lostRow = screen.getByText("Most racks lost in a row").parentElement;
+    expect(within(lostRow).getByText("4")).toBeInTheDocument();
+    expect(within(lostRow).getByText("vs Marko")).toBeInTheDocument();
+
+    // Ping Pong counts games, and a side without any run is left out.
+    fireEvent.click(screen.getByRole("button", { name: "Ping Pong" }));
+    const pingPongRow = (await screen.findByText("Most games won in a row")).parentElement;
+    expect(within(pingPongRow).getByText("2")).toBeInTheDocument();
+    expect(screen.queryByText("Most games lost in a row")).not.toBeInTheDocument();
+    expect(screen.queryByText("Most racks won in a row")).not.toBeInTheDocument();
   });
 
   it("renders training view statistics with chip filtering", async () => {
