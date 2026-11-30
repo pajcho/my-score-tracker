@@ -36,6 +36,8 @@ export interface Score {
   score: string;
   /** Winner of each rack in play order; player1 is `user_id`. Optional: rows cached before the column existed lack it. */
   rack_history?: PlayerSide[];
+  /** When each rack in rack_history was won. Empty for scores saved before rack times were recorded. */
+  rack_times?: string[];
   date: string;
   created_at: string;
   updated_at: string;
@@ -90,7 +92,8 @@ class SupabaseDatabaseService {
     score: string,
     date: string,
     opponent_user_id?: string,
-    rackHistory?: PlayerSide[]
+    rackHistory?: PlayerSide[],
+    rackTimes?: string[]
   ): Promise<Score> {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) throw new Error('User not authenticated');
@@ -105,6 +108,7 @@ class SupabaseDatabaseService {
         score,
         date,
         ...(rackHistory ? { rack_history: rackHistory } : {}),
+        ...(rackTimes ? { rack_times: rackTimes } : {}),
       })
       .select()
       .single();
@@ -656,7 +660,8 @@ class SupabaseDatabaseService {
       `${saverScore}-${opposingScore}`,
       liveGame.date,
       opponentUserIdForScore,
-      rackHistoryForScore
+      rackHistoryForScore,
+      liveGame.rack_times
     );
 
     if (isPoolGameType(liveGame.game)) {

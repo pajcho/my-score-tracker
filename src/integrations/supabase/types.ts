@@ -98,6 +98,7 @@ export type Database = {
           opponent_name: string | null
           opponent_user_id: string | null
           rack_history: string[]
+          rack_times: string[]
           score1: number
           score2: number
           started_at: string
@@ -112,6 +113,7 @@ export type Database = {
           opponent_name?: string | null
           opponent_user_id?: string | null
           rack_history?: string[]
+          rack_times?: string[]
           score1?: number
           score2?: number
           started_at?: string
@@ -126,6 +128,7 @@ export type Database = {
           opponent_name?: string | null
           opponent_user_id?: string | null
           rack_history?: string[]
+          rack_times?: string[]
           score1?: number
           score2?: number
           started_at?: string
@@ -334,6 +337,7 @@ export type Database = {
           opponent_name: string | null
           opponent_user_id: string | null
           rack_history: string[]
+          rack_times: string[]
           score: string
           updated_at: string
           user_id: string
@@ -346,6 +350,7 @@ export type Database = {
           opponent_name?: string | null
           opponent_user_id?: string | null
           rack_history?: string[]
+          rack_times?: string[]
           score: string
           updated_at?: string
           user_id: string
@@ -358,6 +363,7 @@ export type Database = {
           opponent_name?: string | null
           opponent_user_id?: string | null
           rack_history?: string[]
+          rack_times?: string[]
           score?: string
           updated_at?: string
           user_id?: string

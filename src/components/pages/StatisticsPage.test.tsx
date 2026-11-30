@@ -271,6 +271,58 @@ describe("StatisticsPage", () => {
     expect(screen.queryByText("Most racks won in a row")).not.toBeInTheDocument();
   });
 
+  it("counts racks of matches played side by side in the order they were won", async () => {
+    // One evening with both live games open: 9 racks won from Mladen with 2
+    // won from Marko in between, then a rack lost to each of them.
+    const evening = isoDate(1);
+    const minutesIntoEvening = (minutes: number) =>
+      new Date(Date.parse(`${evening}T19:00:00Z`) + minutes * 60_000).toISOString();
+    getScoresByUserIdMock.mockResolvedValue([
+      // Newest first, like the scores query. Taken match by match in save
+      // order, Marko's wins would come after the rack lost to Mladen.
+      {
+        id: "marko-evening",
+        user_id: "user-1",
+        game: "Pool",
+        opponent_name: "Marko",
+        score: "2-1",
+        rack_history: ["player1", "player1", "player2"],
+        rack_times: [30, 70, 130].map(minutesIntoEvening),
+        date: evening,
+        created_at: minutesIntoEvening(135),
+      },
+      {
+        id: "mladen-evening",
+        user_id: "user-1",
+        game: "Pool",
+        opponent_name: "Mladen",
+        score: "9-2",
+        rack_history: ["player2", ...Array(9).fill("player1"), "player2"],
+        rack_times: [0, 10, 20, 40, 50, 60, 80, 90, 100, 110, 120].map(minutesIntoEvening),
+        date: evening,
+        created_at: minutesIntoEvening(125),
+      },
+      // Entered by hand during the evening, but played the day before, so its
+      // losses stay on that day instead of breaking the evening's run.
+      {
+        id: "marko-day-before",
+        user_id: "user-1",
+        game: "Pool",
+        opponent_name: "Marko",
+        score: "0-3",
+        date: isoDate(2),
+        created_at: minutesIntoEvening(45),
+      },
+    ]);
+    renderStatisticsPage("score");
+
+    const [allOpponentsRow, wonRow] = (await screen.findAllByText("Most racks won in a row")).map((label) => label.parentElement);
+    expect(within(allOpponentsRow).getByText("11")).toBeInTheDocument();
+    expect(within(allOpponentsRow).getByText("vs all")).toBeInTheDocument();
+    expect(within(wonRow).getByText("9")).toBeInTheDocument();
+    expect(within(wonRow).getByText("vs Mladen")).toBeInTheDocument();
+  });
+
   it("renders training view statistics with chip filtering", async () => {
     getTrainingsByUserIdMock.mockResolvedValue([
       { id: "t1", game: "Pool", duration_minutes: 60, training_date: isoDate(1), title: "Drill" },
