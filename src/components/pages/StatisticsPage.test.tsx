@@ -215,7 +215,7 @@ describe("StatisticsPage", () => {
     });
   });
 
-  it("counts the most racks won and lost in a row per opponent across matches", async () => {
+  it("counts the most racks won and lost in a row per opponent and against all opponents across matches", async () => {
     getScoresByUserIdMock.mockResolvedValue([
       // Newest first, like the scores query.
       // Would make Marko's run 5 if the 5-3 below had not ended it.
@@ -236,24 +236,37 @@ describe("StatisticsPage", () => {
         date: isoDate(4),
       },
       // Other opponents and other games in between keep Mladen's Pool run going.
-      { id: "m3", user_id: "user-1", game: "Ping Pong", opponent_name: "Mladen", score: "2-0", date: isoDate(5) },
-      { id: "m2", user_id: "user-1", game: "Pool", opponent_name: "Marko", score: "1-2", rack_history: ["player1", "player2", "player2"], date: isoDate(6) },
+      // Against all opponents, the first rack won from Marko makes 3 + 1 = 4, and the two lost to him end that run.
+      { id: "m3", user_id: "user-1", game: "Pool", opponent_name: "Marko", score: "1-2", rack_history: ["player1", "player2", "player2"], date: isoDate(5) },
+      { id: "m2", user_id: "user-1", game: "Ping Pong", opponent_name: "Mladen", score: "2-0", date: isoDate(6) },
       // Loses the first rack, then wins three in a row.
       { id: "m1", user_id: "user-1", game: "Pool", opponent_name: "Mladen", score: "3-1", rack_history: ["player2", "player1", "player1", "player1"], date: isoDate(7) },
     ]);
     renderStatisticsPage("score");
 
-    const wonRow = (await screen.findByText("Most racks won in a row")).parentElement;
+    const [allOpponentsRow, wonRow] = (await screen.findAllByText("Most racks won in a row")).map((label) => label.parentElement);
+    expect(within(allOpponentsRow).getByText("4")).toBeInTheDocument();
+    expect(within(allOpponentsRow).getByText("vs all")).toBeInTheDocument();
     expect(within(wonRow).getByText("6")).toBeInTheDocument();
     expect(within(wonRow).getByText("vs Mladen")).toBeInTheDocument();
     const lostRow = screen.getByText("Most racks lost in a row").parentElement;
     expect(within(lostRow).getByText("4")).toBeInTheDocument();
     expect(within(lostRow).getByText("vs Marko")).toBeInTheDocument();
 
+    // Picking an opponent leaves only the head-to-head runs.
+    fireEvent.click(screen.getByRole("button", { name: "Mladen" }));
+    expect(await screen.findByText("You vs Mladen")).toBeInTheDocument();
+    expect(screen.getAllByText("Most racks won in a row")).toHaveLength(1);
+    expect(screen.queryByText("vs all")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Mladen" }));
+
     // Ping Pong counts games, and a side without any run is left out.
     fireEvent.click(screen.getByRole("button", { name: "Ping Pong" }));
-    const pingPongRow = (await screen.findByText("Most games won in a row")).parentElement;
-    expect(within(pingPongRow).getByText("2")).toBeInTheDocument();
+    const pingPongRows = (await screen.findAllByText("Most games won in a row")).map((label) => label.parentElement);
+    expect(pingPongRows).toHaveLength(2);
+    for (const pingPongRow of pingPongRows) {
+      expect(within(pingPongRow).getByText("2")).toBeInTheDocument();
+    }
     expect(screen.queryByText("Most games lost in a row")).not.toBeInTheDocument();
     expect(screen.queryByText("Most racks won in a row")).not.toBeInTheDocument();
   });
